@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+build/
+*/build/
+local.properties
+*.iml
+.idea/
+artifacts/
+*.apk
+*.ap_
+captures/
+mapassist-current*.png
+mapassist-after-gps.png
+*.log
+bootstrap.runtime.json
+IPCDemo.zip

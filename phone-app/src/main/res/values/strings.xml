@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">MapAssist Phone</string>
+    <string name="notification_listener_name">MapAssist Notification Access</string>
+    <string name="phone_title">MapAssist Phone Companion</string>
+    <string name="phone_body">The phone now owns routing and turn-by-turn generation. Initialize Google Navigation SDK here, start a route, and forward compact cues to the glasses.</string>
+    <string name="server_waiting">Phone server waiting</string>
+    <string name="open_notification_access">Open notification access</string>
+    <string name="request_location_access">Grant location access</string>
+    <string name="initialize_navigation_sdk">Initialize Navigation SDK</string>
+    <string name="register_turn_feed">Register turn-by-turn feed</string>
+    <string name="navigation_config_label">Navigation SDK config</string>
+    <string name="navigation_config_placeholder">API key: unknown, location permission: unknown</string>
+    <string name="navigation_config_value">API key: %1$s, location permission: %2$s</string>
+    <string name="navigation_status_placeholder">Navigation SDK not initialized.</string>
+    <string name="destination_latitude_hint">Destination latitude</string>
+    <string name="destination_longitude_hint">Destination longitude</string>
+    <string name="destination_label_hint">Destination label (optional)</string>
+    <string name="simulate_route_checkbox">Simulate movement on the route in debug builds</string>
+    <string name="start_route_button">Start route</string>
+    <string name="stop_guidance_button">Stop guidance</string>
+    <string name="start_mock_route_button">Start mock GPS route</string>
+    <string name="stop_mock_route_button">Stop mock GPS route</string>
+    <string name="sdk_instruction_label">Navigation SDK turn cue</string>
+    <string name="parsed_instruction_label">Parsed turn cue</string>
+    <string name="no_parsed_instruction">No Navigation SDK turn instruction yet.</string>
+    <string name="notification_instruction_label">Notification-derived turn cue</string>
+    <string name="no_notification_instruction">No notification-derived turn instruction yet.</string>
+    <string name="validation_summary_label">SDK vs notification validation</string>
+    <string name="no_validation_summary">No comparison yet.</string>
+    <string name="navigation_feed_label">Live Navigation SDK feed</string>
+    <string name="no_navigation_feed_dump">No Navigation SDK update received yet.</string>
+    <string name="notification_dump_label">Live Maps notification dump</string>
+    <string name="no_notification_dump">No Google Maps notification captured yet.</string>
+</resources>
