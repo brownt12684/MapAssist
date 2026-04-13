@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
+    android:background="#FF000000"
     android:gravity="center_horizontal"
     android:orientation="vertical"
     android:paddingStart="@dimen/rayneo_safety_padding_horizontal"
@@ -10,118 +10,133 @@
     android:paddingEnd="@dimen/rayneo_safety_padding_horizontal"
     android:paddingBottom="@dimen/rayneo_safety_padding_vertical">
 
-    <TextView
-        android:id="@+id/titleText"
+    <Space
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="MapAssist IPC Probe"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp" />
-
-    <TextView
-        android:id="@+id/connectionText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Phone link: unknown"
-        android:textColor="#B7FF77"
-        android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/tcpStatusText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="TCP: waiting"
-        android:textColor="#8FD3FF"
-        android:textSize="14sp" />
+        android:layout_height="0dp"
+        android:layout_weight="1" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp">
 
         <ImageView
             android:id="@+id/maneuverIcon"
-            android:layout_width="54dp"
-            android:layout_height="54dp"
+            android:layout_width="78dp"
+            android:layout_height="78dp"
             android:contentDescription="Maneuver icon"
-            android:src="@drawable/ic_maneuver_straight"
-            android:tint="#FFFFFF" />
+            android:src="@drawable/ic_maneuver_straight" />
 
-        <TextView
-            android:id="@+id/summaryText"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="16dp"
             android:layout_weight="1"
-            android:text="Waiting for navigation"
-            android:textColor="#D0D0D0"
-            android:textSize="14sp" />
-    </LinearLayout>
+            android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/lastPayloadText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Last payload: none"
-        android:textColor="#8FD3FF"
-        android:textSize="12sp" />
+            <TextView
+                android:id="@+id/distanceText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Waiting"
+                android:textColor="#F1FAFF"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/instructionText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Waiting for navigation"
+                android:textColor="#E2F5FF"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/secondaryText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text=""
+                android:textColor="#8EBAD7"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/debugPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/registerGpsButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:minHeight="44dp"
-            android:textAllCaps="false"
-            android:text="Register GPS" />
-
-        <Button
-            android:id="@+id/unregisterGpsButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:minHeight="44dp"
-            android:textAllCaps="false"
-            android:text="Unregister GPS" />
-    </LinearLayout>
-
-    <Button
-        android:id="@+id/clearLogButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:minHeight="44dp"
-        android:textAllCaps="false"
-        android:text="Clear Log" />
-
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="12dp"
-        android:layout_weight="1"
-        android:background="#CC111111"
-        android:fillViewport="true"
-        android:padding="12dp">
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_debug_panel"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
 
         <TextView
-            android:id="@+id/logText"
+            android:id="@+id/lastPayloadText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textIsSelectable="true"
-            android:textSize="13sp" />
-    </ScrollView>
+            android:text="Diagnostics active"
+            android:textColor="#76C6F5"
+            android:textSize="10sp" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="120dp"
+            android:layout_marginTop="8dp"
+            android:fillViewport="true">
+
+            <TextView
+                android:id="@+id/logText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#9EB4C1"
+                android:textIsSelectable="true"
+                android:textSize="10sp" />
+        </ScrollView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/registerGpsButton"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:minHeight="0dp"
+                android:text="GPS"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/unregisterGpsButton"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:minHeight="0dp"
+                android:text="Stop"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/clearLogButton"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:minHeight="0dp"
+                android:text="Clear"
+                android:textAllCaps="false" />
+        </LinearLayout>
+    </LinearLayout>
 
 </LinearLayout>

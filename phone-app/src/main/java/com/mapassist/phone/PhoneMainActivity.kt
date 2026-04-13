@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Looper
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.content.ComponentName
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -15,19 +18,31 @@ import com.google.android.libraries.navigation.Navigator
 import com.google.android.libraries.navigation.RoutingOptions
 import com.google.android.libraries.navigation.SimulationOptions
 import com.google.android.libraries.navigation.Waypoint
+import com.mapassist.phone.bluetooth.MercuryBleManager
+import com.mapassist.phone.bluetooth.NavBleClientBridge
 import com.mapassist.phone.databinding.ActivityPhoneMainBinding
 import com.mapassist.phone.mock.MockLocationRouteService
 import com.mapassist.phone.navigation.MapAssistNavInfoReceivingService
+import com.mapassist.phone.notification.GoogleMapsNotificationListenerService
 import com.mapassist.phone.notification.MapAssistInstructionBus
-import com.mapassist.phone.transport.NavTcpServer
-import com.mapassist.phone.transport.PhoneNetworkInfo
+import com.mapassist.shared.Maneuver
+import com.mapassist.shared.NavInstruction
 import kotlinx.coroutines.launch
 
 class PhoneMainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPhoneMainBinding
+    private lateinit var mercuryBleManager: MercuryBleManager
     private var navigator: Navigator? = null
     private var navFeedRegistered = false
+    private var pendingBleProbeOnConnect = false
+
+    private val blePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            val granted = grants.values.all { it }
+            appendBleLog(if (granted) "BLE permissions granted." else "BLE permissions denied.")
+            renderBleState()
+        }
 
     private val locationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -44,12 +59,57 @@ class PhoneMainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityPhoneMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        mercuryBleManager = MercuryBleManager(
+            this,
+            object : MercuryBleManager.Listener {
+                override fun onConnectionStateChanged(connected: Boolean, detail: String) {
+                    renderBleState(detail)
+                    appendBleLog("BLE state: $detail")
+                    if (connected && pendingBleProbeOnConnect) {
+                        pendingBleProbeOnConnect = false
+                        runMercuryProbeSequence()
+                    }
+                }
 
-        NavTcpServer.start()
-        binding.serverStatusText.text = buildServerMessage()
+                override fun onIncomingMessage(uri: String, cmd: String?, data: String?) {
+                    appendBleLog(
+                        buildString {
+                            append("BLE RX ").append(uri.ifBlank { "message" })
+                            cmd?.let { append(" / ").append(it) }
+                            data?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
+                        },
+                    )
+                }
+
+                override fun onLog(message: String) {
+                    appendBleLog(message)
+                }
+            },
+        )
+        NavBleClientBridge.initialize(this)
+
+        runCatching {
+            NotificationListenerService.requestRebind(
+                ComponentName(this, GoogleMapsNotificationListenerService::class.java),
+            )
+        }
+        binding.serverStatusText.text = "Transport: BLE"
+        renderBleState()
 
         binding.openNotificationAccessButton.setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        binding.requestBleButton.setOnClickListener {
+            blePermissionLauncher.launch(MercuryBleManager.REQUIRED_PERMISSIONS)
+        }
+        binding.connectBleButton.setOnClickListener {
+            connectBle()
+        }
+        binding.probeBleButton.setOnClickListener {
+            startProbeFlow(includeNav = false)
+        }
+        binding.probeNavButton.setOnClickListener {
+            startProbeFlow(includeNav = true)
         }
         binding.requestLocationButton.setOnClickListener {
             requestLocationPermission()
@@ -71,12 +131,6 @@ class PhoneMainActivity : AppCompatActivity() {
         }
         binding.stopMockRouteButton.setOnClickListener {
             MockLocationRouteService.stop(this)
-        }
-
-        lifecycleScope.launch {
-            NavTcpServer.status.collect { status ->
-                binding.serverStatusText.text = buildServerMessage(status)
-            }
         }
 
         lifecycleScope.launch {
@@ -117,12 +171,21 @@ class PhoneMainActivity : AppCompatActivity() {
         }
 
         renderConfigState()
+        handleAutomationIntent()
         if (hasLocationPermission() && BuildConfig.NAVIGATION_SDK_API_KEY_CONFIGURED) {
             initializeNavigationSdk()
         }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAutomationIntent()
+    }
+
     override fun onDestroy() {
+        mercuryBleManager.disconnect()
+        NavBleClientBridge.disconnect()
         navigator?.unregisterServiceForNavUpdates()
         super.onDestroy()
     }
@@ -272,9 +335,100 @@ class PhoneMainActivity : AppCompatActivity() {
         binding.sdkConfigText.text = getString(R.string.navigation_config_value, apiKeyState, permissionState)
     }
 
-    private fun buildServerMessage(status: String = "Waiting"): String {
-        val ip = PhoneNetworkInfo.getLocalIpAddress(this) ?: "unknown"
-        return "Phone server: $ip:${NavTcpServer.DEFAULT_PORT}\n$status"
+    private fun renderBleState(detailOverride: String? = null) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread { renderBleState(detailOverride) }
+            return
+        }
+        val detail = detailOverride ?: when {
+            !mercuryBleManager.hasPermissions() -> "BLE permissions missing."
+            !mercuryBleManager.isBluetoothEnabled() -> "Bluetooth disabled."
+            mercuryBleManager.isConnected() -> "BLE connected."
+            else -> "BLE ready."
+        }
+        binding.bleStatusText.text = detail
+    }
+
+    private fun appendBleLog(message: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread { appendBleLog(message) }
+            return
+        }
+        val existing = binding.bleLogText.text?.toString().orEmpty()
+        val updated = buildString {
+            if (existing.isNotBlank() && existing != getString(R.string.ble_log_placeholder)) {
+                append(existing)
+                append("\n\n")
+            }
+            append(message)
+        }.takeLast(7000)
+        binding.bleLogText.text = updated
+    }
+
+    private fun connectBle(): Boolean {
+        if (!mercuryBleManager.hasPermissions()) {
+            appendBleLog("BLE permissions missing.")
+            blePermissionLauncher.launch(MercuryBleManager.REQUIRED_PERMISSIONS)
+            return false
+        }
+        val started = mercuryBleManager.connectPreferred()
+        if (!started) {
+            appendBleLog("BLE connect did not start.")
+        }
+        return started
+    }
+
+    private fun startProbeFlow(includeNav: Boolean) {
+        if (mercuryBleManager.isConnected()) {
+            runMercuryProbeSequence(includeNav)
+            return
+        }
+        pendingBleProbeOnConnect = true
+        if (includeNav) {
+            intent.putExtra(EXTRA_INCLUDE_NAV_PROBE, true)
+        }
+        connectBle()
+    }
+
+    private fun runMercuryProbeSequence(includeNav: Boolean = intent.getBooleanExtra(EXTRA_INCLUDE_NAV_PROBE, false)) {
+        appendBleLog("Running Mercury probe sequence${if (includeNav) " + nav" else ""}.")
+        mercuryBleManager.requestBluetoothState()
+        window.decorView.postDelayed({ mercuryBleManager.probeCameraConfig() }, 300L)
+        window.decorView.postDelayed({ mercuryBleManager.probeGeneralStatus() }, 600L)
+        window.decorView.postDelayed({ mercuryBleManager.probeServiceData() }, 900L)
+        if (includeNav) {
+            window.decorView.postDelayed({ mercuryBleManager.probeNav() }, 1200L)
+        }
+    }
+
+    private fun handleAutomationIntent() {
+        when (intent?.getStringExtra(EXTRA_AUTOMATION_ACTION)) {
+            ACTION_BLE_CONNECT_ONLY -> {
+                intent?.removeExtra(EXTRA_AUTOMATION_ACTION)
+                connectBle()
+            }
+            ACTION_BLE_NAV_SAMPLE -> {
+                intent?.removeExtra(EXTRA_AUTOMATION_ACTION)
+                NavBleClientBridge.publish(
+                    NavInstruction(
+                        distanceText = "450 ft",
+                        primaryText = "Turn right onto Maple Ave",
+                        secondaryText = "Toward downtown",
+                        maneuver = Maneuver.RIGHT,
+                        source = "ble-sample",
+                    ),
+                )
+            }
+            ACTION_BLE_PROBE -> {
+                intent?.removeExtra(EXTRA_AUTOMATION_ACTION)
+                startProbeFlow(includeNav = false)
+            }
+            ACTION_BLE_PROBE_NAV -> {
+                intent?.putExtra(EXTRA_INCLUDE_NAV_PROBE, true)
+                intent?.removeExtra(EXTRA_AUTOMATION_ACTION)
+                startProbeFlow(includeNav = true)
+            }
+        }
     }
 
     private fun hasLocationPermission(): Boolean {
@@ -286,5 +440,11 @@ class PhoneMainActivity : AppCompatActivity() {
 
     companion object {
         private const val PREVIEW_STEPS = 2
+        private const val EXTRA_AUTOMATION_ACTION = "automation_action"
+        private const val EXTRA_INCLUDE_NAV_PROBE = "include_nav_probe"
+        private const val ACTION_BLE_CONNECT_ONLY = "ble-connect-only"
+        private const val ACTION_BLE_NAV_SAMPLE = "ble-nav-sample"
+        private const val ACTION_BLE_PROBE = "ble-probe"
+        private const val ACTION_BLE_PROBE_NAV = "ble-probe-nav"
     }
 }

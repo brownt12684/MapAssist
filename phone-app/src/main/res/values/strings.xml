@@ -31,4 +31,12 @@
     <string name="no_navigation_feed_dump">No Navigation SDK update received yet.</string>
     <string name="notification_dump_label">Live Maps notification dump</string>
     <string name="no_notification_dump">No Google Maps notification captured yet.</string>
+    <string name="ble_status_label">Mercury BLE probe</string>
+    <string name="ble_status_placeholder">BLE idle.</string>
+    <string name="request_ble_access">Grant Bluetooth access</string>
+    <string name="connect_ble_button">Connect RayNeo BLE</string>
+    <string name="probe_ble_button">Run Mercury probe</string>
+    <string name="probe_nav_button">Probe nav surface</string>
+    <string name="ble_log_label">BLE log</string>
+    <string name="ble_log_placeholder">No BLE activity yet.</string>
 </resources>

@@ -2,6 +2,12 @@
 
 MapAssist is an Android prototype for discrete turn-by-turn guidance on smart glasses.
 
+## Version History
+
+- `v0.1.0-wifi` is the earlier phone-to-glasses prototype that used Wi-Fi/TCP transport.
+- `v0.2.0-bluetooth` is the current prototype that replaces Wi-Fi with a custom Bluetooth LE transport.
+- Current development should treat the Bluetooth path as the active architecture.
+
 ## Current Architecture
 
 The project is split into three modules:
@@ -14,18 +20,24 @@ The project is split into three modules:
 
 ## Transport Decision
 
-The `x23reamer` project in `C:\projects` answered the custom transport question well enough to pick a phone-heavy MVP path:
+The `x23reamer` project in `C:\projects` answered the custom transport question well enough to prove that Mercury-controlled BLE exists, but it does not provide a usable third-party custom nav channel. For the current MVP, `MapAssist` uses its own app-to-app BLE transport instead:
 
-- Mercury-controlled BLE exists, but custom third-party BLE URIs are filtered by the launcher layer.
-- The practical custom-app path is phone-hosted Wi-Fi/TCP with bootstrap data delivered out of band.
-- `x23reamer` also shows that a glasses app can read bootstrap config from `/sdcard/Android/media/<package>/bootstrap.json`.
+- the phone companion parses the live Google Maps navigation notification
+- the phone companion sends a compact `NavInstruction` payload over a custom BLE GATT service
+- the glasses app listens on that BLE service and renders the received cue
+- Wi-Fi is no longer required for the shipping path
 
 For MapAssist, that means:
 
 1. phone app listens for Google Maps navigation notifications and normalizes them into a compact turn cue
-2. phone app hosts a lightweight TCP server on the local network
-3. glasses app reads `bootstrap.json` to learn the phone IP/port
-4. glasses app connects back to the phone and renders incoming nav instructions
+2. phone app publishes that cue over the custom BLE transport
+3. glasses app receives the BLE payload and renders the incoming nav instruction
+
+## Visual Asset Note
+
+- Current maneuver icon work may temporarily reference Google Maps icon taxonomy during investigation.
+- Before shipment, all production maneuver icons should be original `MapAssist` assets and not copied directly from the Google Maps APK.
+- Treat any Google-derived styling as reference only.
 
 ## Navigation SDK Notes
 
@@ -39,8 +51,8 @@ For MapAssist, that means:
 This commit gives you:
 
 - a buildable RayNeo glasses IPC probe
-- a phone-hosted TCP nav server
-- a stock Google Maps notification parser and inspector that actively drives the glasses transport
+- a custom BLE transport between the phone companion and the glasses app
+- a stock Google Maps notification parser and inspector that actively drives the BLE transport
 - a Google Navigation SDK phone flow with:
   - SDK initialization
   - typed lat/lng destination entry
@@ -53,8 +65,8 @@ This commit gives you:
 1. Open the project in Android Studio.
 2. Install the phone app on your phone and grant notification access.
 3. Install the glasses app on the glasses with ADB.
-4. Write a `bootstrap.json` file to the glasses with the phone IP and port.
-5. Launch the glasses app from the RayNeo launcher and connect it to the phone.
+4. Pair the phone and glasses over Bluetooth.
+5. Launch the glasses app from the RayNeo launcher.
 6. Start navigation in Google Maps on the phone and verify live cues appear on the glasses.
 
 Optional validation flow:
@@ -62,16 +74,3 @@ Optional validation flow:
 1. Add `MAPASSIST_NAV_API_KEY` to Gradle properties.
 2. Grant location permission in the phone app.
 3. Initialize the Navigation SDK, enter a destination latitude/longitude, and start a route.
-
-Example bootstrap payload:
-
-```json
-{
-  "host": "192.168.1.22",
-  "port": 9384
-}
-```
-
-Expected glasses location:
-
-- `/sdcard/Android/media/com.mapassist.glasses/bootstrap.json`

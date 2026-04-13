@@ -50,6 +50,48 @@
             android:layout_marginTop="8dp"
             android:text="@string/navigation_status_placeholder" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/ble_status_label"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/bleStatusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/ble_status_placeholder" />
+
+        <Button
+            android:id="@+id/requestBleButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/request_ble_access" />
+
+        <Button
+            android:id="@+id/connectBleButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/connect_ble_button" />
+
+        <Button
+            android:id="@+id/probeBleButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/probe_ble_button" />
+
+        <Button
+            android:id="@+id/probeNavButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/probe_nav_button" />
+
         <Button
             android:id="@+id/requestLocationButton"
             android:layout_width="match_parent"
@@ -222,6 +264,25 @@
             android:background="#111111"
             android:padding="12dp"
             android:text="@string/no_notification_dump"
+            android:textColor="#FFFFFF"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/ble_log_label"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/bleLogText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#111111"
+            android:padding="12dp"
+            android:text="@string/ble_log_placeholder"
             android:textColor="#FFFFFF"
             android:textIsSelectable="true"
             android:textSize="12sp" />

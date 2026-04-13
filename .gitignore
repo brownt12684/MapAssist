@@ -14,3 +14,4 @@ mapassist-after-gps.png
 *.log
 bootstrap.runtime.json
 IPCDemo.zip
+_tmp_ipcdemo/

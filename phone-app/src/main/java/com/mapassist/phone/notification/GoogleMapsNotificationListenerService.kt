@@ -9,7 +9,8 @@ import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import com.mapassist.phone.transport.NavTcpServer
+import android.content.pm.PackageManager
+import com.mapassist.phone.bluetooth.NavBleClientBridge
 import com.mapassist.shared.GoogleMapsNavParser
 
 class GoogleMapsNotificationListenerService : NotificationListenerService() {
@@ -19,9 +20,22 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        activeNotifications
-            ?.firstOrNull { it.packageName == GOOGLE_MAPS_PACKAGE }
+        Log.d(TAG, "Notification listener connected")
+        val notifications = activeNotifications.orEmpty()
+        Log.d(
+            TAG,
+            "Active notifications on connect: count=${notifications.size} packages=${
+                notifications.joinToString(",") { it.packageName }
+            }",
+        )
+        notifications
+            .firstOrNull { it.packageName == GOOGLE_MAPS_PACKAGE }
             ?.let { inspectNotification(it) }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        Log.d(TAG, "Notification listener disconnected")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -37,9 +51,19 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
-        val instruction = parser.parse(title, text)
+        val shortCriticalText = extras.getCharSequence("android.shortCriticalText")
+        val instruction = parser.parse(title, text, shortCriticalText)
 
-        val dump = buildInspectionDump(sbn, notification, extras, title, text, subText, instruction?.toString())
+        val dump = buildInspectionDump(
+            sbn,
+            notification,
+            extras,
+            title,
+            text,
+            subText,
+            shortCriticalText,
+            instruction?.toString(),
+        )
         Log.d(TAG, dump)
         MapAssistInstructionBus.publishInspectionDump(dump)
 
@@ -52,7 +76,8 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
             lastPublishedSignature = signature
             Log.d(TAG, "Parsed Maps instruction: $it")
             MapAssistInstructionBus.publishNotificationInstruction(it)
-            NavTcpServer.publish(it)
+            NavBleClientBridge.initialize(applicationContext)
+            NavBleClientBridge.publish(it)
         }
     }
 
@@ -63,6 +88,7 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
         title: CharSequence?,
         text: CharSequence?,
         subText: CharSequence?,
+        shortCriticalText: CharSequence?,
         parsedInstruction: String?
     ): String {
         val largeIconSummary = summarizeIcon(notification.getLargeIcon())
@@ -85,6 +111,7 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
             appendLine("title: ${title ?: "null"}")
             appendLine("text: ${text ?: "null"}")
             appendLine("subText: ${subText ?: "null"}")
+            appendLine("shortCriticalText: ${shortCriticalText ?: "null"}")
             appendLine("parsedInstruction: ${parsedInstruction ?: "none"}")
             appendLine("largeIcon: $largeIconSummary")
             appendLine("progressTrackerIcon: $trackerIconSummary")
@@ -144,7 +171,11 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
         }
 
         val details = when (icon.type) {
-            Icon.TYPE_RESOURCE -> "resPackage=${icon.resPackage ?: "none"} resId=${icon.resId}"
+            Icon.TYPE_RESOURCE -> {
+                val resPackage = icon.resPackage ?: "none"
+                val resolvedName = resolveResourceName(resPackage, icon.resId)
+                "resPackage=$resPackage resId=${icon.resId} resName=$resolvedName"
+            }
             Icon.TYPE_BITMAP,
             Icon.TYPE_ADAPTIVE_BITMAP -> "bitmapBacked=true"
             Icon.TYPE_DATA -> "dataBacked=true"
@@ -164,6 +195,18 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
                 "bitmap ${bitmap.width}x${bitmap.height}"
             }
             else -> "${drawable.javaClass.simpleName} ${drawable.intrinsicWidth}x${drawable.intrinsicHeight}"
+        }
+    }
+
+    private fun resolveResourceName(packageName: String, resId: Int): String {
+        return try {
+            val packageContext = createPackageContext(packageName, 0)
+            val resources = packageContext.resources
+            "${resources.getResourceTypeName(resId)}/${resources.getResourceEntryName(resId)}"
+        } catch (_: PackageManager.NameNotFoundException) {
+            "unavailable(name-not-found)"
+        } catch (_: Exception) {
+            "unavailable"
         }
     }
 
@@ -213,6 +256,7 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
             Notification.EXTRA_TITLE,
             Notification.EXTRA_TEXT,
             Notification.EXTRA_SUB_TEXT,
+            "android.shortCriticalText",
             "android.progress",
             "android.progressMax",
             "android.progressIndeterminate",

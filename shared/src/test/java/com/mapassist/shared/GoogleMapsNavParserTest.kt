@@ -76,4 +76,63 @@ class GoogleMapsNavParserTest {
         assertNull(instruction.secondaryText)
     }
 
+    @Test
+    fun parsesDistanceFromCriticalText() {
+        val instruction = parser.parse(
+            "Turn right onto Skyline Blvd",
+            null,
+            "250ft",
+        )
+
+        requireNotNull(instruction)
+        assertEquals("250 ft", instruction.distanceText)
+        assertEquals("Turn right onto Skyline Blvd", instruction.primaryText)
+        assertEquals(Maneuver.RIGHT, instruction.maneuver)
+    }
+
+    @Test
+    fun parsesDistanceFromBulletSeparatedTitle() {
+        val instruction = parser.parse(
+            "250 ft · Turn right onto Skyline Blvd",
+            null,
+        )
+
+        requireNotNull(instruction)
+        assertEquals("250 ft", instruction.distanceText)
+        assertEquals("Turn right onto Skyline Blvd", instruction.primaryText)
+        assertEquals(Maneuver.RIGHT, instruction.maneuver)
+    }
+
+    @Test
+    fun parsesTurnLeftTowardAsLeft() {
+        val instruction = parser.parse(
+            "Turn left toward Redwood Rd",
+            null,
+        )
+
+        requireNotNull(instruction)
+        assertEquals(Maneuver.LEFT, instruction.maneuver)
+    }
+
+    @Test
+    fun parsesParkingLotExitTowardAsStraight() {
+        val instruction = parser.parse(
+            "Exit the parking lot toward Redwood Rd",
+            null,
+        )
+
+        requireNotNull(instruction)
+        assertEquals(Maneuver.STRAIGHT, instruction.maneuver)
+    }
+
+    @Test
+    fun parsesReroutingAsStraight() {
+        val instruction = parser.parse(
+            "Rerouting...",
+            null,
+        )
+
+        requireNotNull(instruction)
+        assertEquals(Maneuver.STRAIGHT, instruction.maneuver)
+    }
 }

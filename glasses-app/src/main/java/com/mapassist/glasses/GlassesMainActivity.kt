@@ -3,10 +3,11 @@ package com.mapassist.glasses
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.WindowManager
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.ffalcon.mercury.android.sdk.api.MobileState
 import com.ffalcon.mercury.android.sdk.core.make3DEffectForSide
 import com.ffalcon.mercury.android.sdk.focus.reqFocus
 import com.ffalcon.mercury.android.sdk.touch.TempleAction
@@ -14,78 +15,58 @@ import com.ffalcon.mercury.android.sdk.ui.activity.BaseMirrorActivity
 import com.ffalcon.mercury.android.sdk.ui.util.FixPosFocusTracker
 import com.ffalcon.mercury.android.sdk.ui.util.FocusHolder
 import com.ffalcon.mercury.android.sdk.ui.util.FocusInfo
-import com.ffalconxr.mercury.ipc.Launcher
-import com.ffalconxr.mercury.ipc.helpers.GPSIPCHelper
 import com.mapassist.glasses.databinding.ActivityGlassesMainBinding
-import com.mapassist.glasses.transport.GlassesBootstrapLoader
-import com.mapassist.glasses.transport.NavTcpClient
+import com.mapassist.glasses.transport.NavBleServer
 import com.mapassist.shared.Maneuver
 import com.mapassist.shared.NavInstruction
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
 
     companion object {
         private const val TAG = "MapAssistProbe"
+        private const val SHOW_DEBUG_UI = false
         private const val EXTRA_AUTOMATION_ACTION = "automation_action"
         private const val ACTION_REGISTER_GPS = "register-gps"
         private const val ACTION_CLEAR_LOG = "clear-log"
     }
 
-    private lateinit var launcher: Launcher
-    private lateinit var tcpClient: NavTcpClient
+    private lateinit var bleServer: NavBleServer
     private var focusTracker: FixPosFocusTracker? = null
 
-    private val responseListener = Launcher.OnResponseListener { response ->
-        val raw = response?.data ?: return@OnResponseListener
-        Log.d(TAG, "IPC payload: $raw")
-        runOnUiThread {
-            appendLog(raw)
-            updateLastPayloadSummary(raw)
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(0f)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            window.setBackgroundBlurRadius(0)
+        }
         super.onCreate(savedInstanceState)
 
-        tcpClient = NavTcpClient(::handleInstruction)
-        launcher = Launcher.getInstance(applicationContext)
-        launcher.enableLog()
-        launcher.addOnResponseListener(responseListener)
+        bleServer = NavBleServer(
+            this,
+            object : NavBleServer.Listener {
+                override fun onStatus(message: String) {
+                    appendLog(message)
+                }
+
+                override fun onInstruction(instruction: NavInstruction) {
+                    handleInstruction(instruction)
+                }
+            },
+        )
 
         bindButtons()
-        initFocusTargets()
-        observeTempleActions()
-        mBindingPair.updateView {
-            titleText.text = "MapAssist Nav Display"
+
+        if (SHOW_DEBUG_UI) {
+            initializeDebugFeatures()
+            initFocusTargets()
+            observeTempleActions()
         }
 
-        MobileState.isMobileConnected()
-            .onEach { connected ->
-                mBindingPair.updateView {
-                    connectionText.text = if (connected) {
-                        "Phone link: connected"
-                    } else {
-                        "Phone link: disconnected"
-                    }
-                }
-            }
-            .launchIn(lifecycleScope)
-
-        tcpClient.status
-            .onEach { status ->
-                mBindingPair.updateView {
-                    tcpStatusText.text = "TCP: $status"
-                }
-                appendLog("TCP $status")
-            }
-            .launchIn(lifecycleScope)
-
         appendLog("IPC probe ready")
-        startTcpClient()
+        bleServer.start()
         handleAutomationIntent()
     }
 
@@ -96,18 +77,36 @@ class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
     }
 
     override fun onDestroy() {
-        runCatching { tcpClient.close() }
-        runCatching { launcher.removeOnResponseListener(responseListener) }
-        runCatching { launcher.disConnect() }
+        runCatching { bleServer.stop() }
         super.onDestroy()
     }
 
     private fun bindButtons() {
         mBindingPair.updateView {
+            debugPanel.visibility = if (SHOW_DEBUG_UI) View.VISIBLE else View.GONE
             registerGpsButton.setOnClickListener { performRegisterGps() }
             unregisterGpsButton.setOnClickListener { performUnregisterGps() }
             clearLogButton.setOnClickListener { clearLog() }
         }
+    }
+
+    private fun initializeDebugFeatures() {
+        val launcher = com.ffalconxr.mercury.ipc.Launcher.getInstance(applicationContext)
+        launcher.enableLog()
+        launcher.addOnResponseListener { response ->
+            val raw = response?.data ?: return@addOnResponseListener
+            Log.d(TAG, "IPC payload: $raw")
+            runOnUiThread {
+                appendLog(raw)
+                updateLastPayloadSummary(raw)
+            }
+        }
+
+        com.ffalcon.mercury.android.sdk.api.MobileState.isMobileConnected()
+            .onEach { connected ->
+                appendLog(if (connected) "Phone link connected" else "Phone link disconnected")
+            }
+            .launchIn(lifecycleScope)
     }
 
     private fun initFocusTargets() {
@@ -161,7 +160,7 @@ class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
             val tint = if (hasFocus) {
                 getColor(com.ffalcon.mercury.android.sdk.R.color.color_rayneo_theme_0)
             } else {
-                0xFFB784F4.toInt()
+                0x3357B8FF
             }
             view.setBackgroundColor(tint)
             make3DEffectForSide(view, isLeft, hasFocus)
@@ -184,12 +183,14 @@ class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
     }
 
     private fun performRegisterGps() {
-        GPSIPCHelper.registerGPSInfo(this)
+        if (!SHOW_DEBUG_UI) return
+        com.ffalconxr.mercury.ipc.helpers.GPSIPCHelper.registerGPSInfo(this)
         appendLog("ACTION registerGPSInfo()")
     }
 
     private fun performUnregisterGps() {
-        GPSIPCHelper.unRegisterGPSInfo(this)
+        if (!SHOW_DEBUG_UI) return
+        com.ffalconxr.mercury.ipc.helpers.GPSIPCHelper.unRegisterGPSInfo(this)
         appendLog("ACTION unRegisterGPSInfo()")
     }
 
@@ -197,8 +198,11 @@ class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
         appendLog("ACTION clearLog()")
         mBindingPair.updateView {
             logText.text = ""
-            summaryText.text = "Waiting for navigation"
-            lastPayloadText.text = "Last payload: none"
+            distanceText.text = "Waiting"
+            instructionText.text = "Waiting for navigation"
+            secondaryText.text = ""
+            secondaryText.isVisible = false
+            lastPayloadText.text = "Diagnostics active"
             maneuverIcon.setImageResource(R.drawable.ic_maneuver_straight)
             maneuverIcon.rotation = 0f
             maneuverIcon.scaleX = 1f
@@ -206,39 +210,14 @@ class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
         }
     }
 
-    private fun startTcpClient() {
-        appendLog("TCP init start")
-        runCatching {
-            val bootstrap = GlassesBootstrapLoader.load()
-            if (bootstrap == null) {
-                appendLog("TCP bootstrap missing")
-                mBindingPair.updateView {
-                    tcpStatusText.text = "TCP: bootstrap missing"
-                }
-                return
-            }
-            appendLog("TCP bootstrap ${bootstrap.host}:${bootstrap.port}")
-            tcpClient.connect(bootstrap)
-        }.onFailure {
-            appendLog("TCP init failed: ${it.javaClass.simpleName}: ${it.message}")
-        }
-    }
-
     private fun handleInstruction(instruction: NavInstruction) {
-        val summary = buildString {
-            if (instruction.distanceText.isNotBlank()) {
-                append(instruction.distanceText)
-                append('\n')
-            }
-            append(instruction.primaryText)
-            instruction.secondaryText?.takeIf { it.isNotBlank() }?.let {
-                append("\n$it")
-            }
-        }
         runOnUiThread {
             mBindingPair.updateView {
                 applyManeuverIcon(instruction.maneuver)
-                summaryText.text = summary
+                distanceText.text = instruction.distanceText.ifBlank { "Next" }
+                instructionText.text = instruction.primaryText
+            secondaryText.text = instruction.secondaryText.orEmpty()
+            secondaryText.visibility = if (instruction.secondaryText.isNullOrBlank()) View.GONE else View.VISIBLE
             }
             appendLog("NAV $instruction")
         }
@@ -270,12 +249,14 @@ class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
             maneuverIcon.rotation = rotation
             maneuverIcon.scaleX = 1f
             maneuverIcon.scaleY = 1f
+            maneuverIcon.alpha = 0.84f
         }
     }
 
     private fun updateLastPayloadSummary(raw: String) {
+        if (!SHOW_DEBUG_UI) return
         val summary = runCatching {
-            val json = JSONObject(raw)
+            val json = org.json.JSONObject(raw)
             val datatype = json.optString("datatype").ifBlank { "none" }
             val keys = json.keys().asSequence().take(6).joinToString(", ")
             "Last payload: datatype=$datatype keys=$keys"
@@ -289,6 +270,7 @@ class GlassesMainActivity : BaseMirrorActivity<ActivityGlassesMainBinding>() {
 
     private fun appendLog(message: String) {
         Log.d(TAG, message)
+        if (!SHOW_DEBUG_UI) return
         val existing = mBindingPair.left.logText.text?.toString().orEmpty()
         val updated = buildString {
             if (existing.isNotBlank()) {

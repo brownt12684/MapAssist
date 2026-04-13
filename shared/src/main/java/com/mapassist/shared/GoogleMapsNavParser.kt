@@ -2,9 +2,14 @@ package com.mapassist.shared
 
 class GoogleMapsNavParser {
 
-    fun parse(title: CharSequence?, text: CharSequence?): NavInstruction? {
+    fun parse(
+        title: CharSequence?,
+        text: CharSequence?,
+        criticalText: CharSequence? = null,
+    ): NavInstruction? {
         val cleanTitle = title?.toString()?.normalizeField()
         val cleanText = text?.toString()?.normalizeField()
+        val cleanCriticalText = criticalText?.toString()?.normalizeDistanceHint()
         val combined = buildString {
             cleanTitle?.takeIf { it.isNotBlank() }?.let {
                 append(it)
@@ -19,7 +24,7 @@ class GoogleMapsNavParser {
             return null
         }
 
-        val distance = DISTANCE_REGEX.find(combined)?.value ?: ""
+        val distance = cleanCriticalText ?: DISTANCE_REGEX.find(combined)?.value?.canonicalizeDistance().orEmpty()
         val maneuver = inferManeuver(combined)
         val primary = cleanTitle
             ?.removeDistancePrefix(distance)
@@ -37,7 +42,7 @@ class GoogleMapsNavParser {
     }
 
     private fun summarize(input: String): String {
-        val withoutDistance = input.removeDistancePrefix(DISTANCE_REGEX.find(input)?.value.orEmpty())
+        val withoutDistance = input.removeDistancePrefix(DISTANCE_REGEX.find(input)?.value?.canonicalizeDistance().orEmpty())
         return withoutDistance.split('.').firstOrNull()?.trim().orEmpty().ifBlank { "Continue" }
     }
 
@@ -53,7 +58,10 @@ class GoogleMapsNavParser {
         val hasMerge = "merge" in normalized
         val hasFork = "fork" in normalized
         val hasTake = "take" in normalized
+        val hasToward = " toward " in normalized || normalized.endsWith(" toward")
+
         return when {
+            "rerouting" in normalized -> Maneuver.STRAIGHT
             "arrive" in normalized || "destination" in normalized -> Maneuver.ARRIVE
             "u-turn right" in normalized -> Maneuver.UTURN_RIGHT
             "u-turn left" in normalized -> Maneuver.UTURN_LEFT
@@ -86,6 +94,7 @@ class GoogleMapsNavParser {
                 "right fork" in normalized -> Maneuver.KEEP_RIGHT
             "turn left" in normalized ||
                 "left onto" in normalized ||
+                "left toward" in normalized ||
                 "take the left" in normalized ||
                 "use the left" in normalized ||
                 "left lane" in normalized ||
@@ -94,12 +103,14 @@ class GoogleMapsNavParser {
                 "exit left" in normalized -> Maneuver.LEFT
             "turn right" in normalized ||
                 "right onto" in normalized ||
+                "right toward" in normalized ||
                 "take the right" in normalized ||
                 "use the right" in normalized ||
                 "right lane" in normalized ||
                 "right lanes" in normalized ||
                 "right exit" in normalized ||
                 "exit right" in normalized -> Maneuver.RIGHT
+            hasExit && hasToward -> Maneuver.STRAIGHT
             "roundabout" in normalized || "traffic circle" in normalized -> Maneuver.ROUNDABOUT
             "continue" in normalized || "head" in normalized || "merge" in normalized -> Maneuver.STRAIGHT
             else -> Maneuver.UNKNOWN
@@ -109,6 +120,11 @@ class GoogleMapsNavParser {
     private fun String.normalizeField(): String? {
         val cleaned = replace('\u00a0', ' ').trim()
         return cleaned.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+    }
+
+    private fun String.normalizeDistanceHint(): String? {
+        val cleaned = normalizeField() ?: return null
+        return DISTANCE_REGEX.find(cleaned)?.value?.canonicalizeDistance()
     }
 
     private fun String.removeDistancePrefix(distance: String): String {
@@ -125,9 +141,16 @@ class GoogleMapsNavParser {
         ).trim()
     }
 
+    private fun String.canonicalizeDistance(): String {
+        val match = DISTANCE_REGEX.find(this) ?: return trim()
+        val value = match.groupValues[1]
+        val unit = match.groupValues[2].lowercase()
+        return "$value $unit"
+    }
+
     companion object {
         private val DISTANCE_REGEX =
-            Regex("""\b\d+(?:\.\d+)?\s?(?:mi|ft|m|km)\b""", RegexOption.IGNORE_CASE)
+            Regex("""\b(\d+(?:\.\d+)?)\s?(mi|ft|m|km)\b""", RegexOption.IGNORE_CASE)
         private val DISTANCE_PREFIX_REGEX =
             Regex("""^\s*\d+(?:\.\d+)?\s?(?:mi|ft|m|km)\s*[·•:.-]?\s*""", RegexOption.IGNORE_CASE)
     }
