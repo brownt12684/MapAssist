@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">MapAssist Helper</string>
+    <string name="nav_service_channel_name">MapAssist Helper</string>
+    <string name="nav_service_notification_title">MapAssist helper active</string>
+    <string name="nav_service_notification_text">Listening for navigation launch commands</string>
+</resources>

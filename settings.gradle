@@ -18,3 +18,4 @@ rootProject.name = "MapAssist"
 include ':shared'
 include ':phone-app'
 include ':glasses-app'
+include ':glasses-helper'

@@ -17,8 +17,9 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mapassist.shared.NavBleTransportProtocol
+import com.mapassist.shared.NavControlProtocol
 import com.mapassist.shared.NavInstruction
-import com.mapassist.shared.NavSocketProtocol
+import com.mapassist.shared.NavSessionState
 import java.util.ArrayDeque
 
 object NavBleClientBridge {
@@ -28,7 +29,8 @@ object NavBleClientBridge {
     private var appContext: Context? = null
     private var bluetoothGatt: BluetoothGatt? = null
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
-    private val pendingMessages = ArrayDeque<String>()
+    private var pendingSessionMessage: String? = null
+    private var pendingInstructionMessage: String? = null
     private var currentMessage: String? = null
     private var writeChunks = ArrayDeque<ByteArray>()
     private var writeInProgress = false
@@ -44,14 +46,28 @@ object NavBleClientBridge {
     }
 
     fun publish(instruction: NavInstruction) {
+        queueEncodedMessage(
+            encoded = NavControlProtocol.encodeInstruction(instruction),
+            signature = buildInstructionSignature(instruction),
+            isSessionMessage = false,
+        )
+    }
+
+    fun publishSessionState(state: NavSessionState) {
+        queueEncodedMessage(
+            encoded = NavControlProtocol.encodeSessionState(state),
+            signature = "session|${state.name}",
+            isSessionMessage = true,
+        )
+    }
+
+    private fun queueEncodedMessage(encoded: String, signature: String, isSessionMessage: Boolean) {
         val context = appContext ?: return
         if (!hasPermissions(context)) {
             Log.d(TAG, "BLE nav publish skipped: permissions missing")
             return
         }
 
-        val encoded = NavSocketProtocol.encode(instruction)
-        val signature = buildSignature(instruction)
         val now = System.currentTimeMillis()
         if (signature == lastQueuedSignature && now - lastQueuedAtMs < DUPLICATE_SUPPRESSION_MS) {
             Log.d(TAG, "BLE nav duplicate suppressed")
@@ -60,7 +76,11 @@ object NavBleClientBridge {
 
         lastQueuedSignature = signature
         lastQueuedAtMs = now
-        pendingMessages.addLast(encoded)
+        if (isSessionMessage) {
+            pendingSessionMessage = encoded
+        } else {
+            pendingInstructionMessage = encoded
+        }
         ensureConnected(context)
         flushIfReady()
     }
@@ -75,7 +95,8 @@ object NavBleClientBridge {
         restoreCurrentMessage()
         writeChunks.clear()
         if (clearQueue) {
-            pendingMessages.clear()
+            pendingSessionMessage = null
+            pendingInstructionMessage = null
         }
         writeCharacteristic = null
         bluetoothGatt?.close()
@@ -119,7 +140,7 @@ object NavBleClientBridge {
         reconnectScheduled = true
         handler.postDelayed({
             reconnectScheduled = false
-            if (pendingMessages.isNotEmpty()) {
+            if (hasPendingMessages()) {
                 disconnect(clearQueue = false)
                 ensureConnected(context)
             }
@@ -132,7 +153,7 @@ object NavBleClientBridge {
         val characteristic = writeCharacteristic ?: return
         if (writeInProgress) return
         if (writeChunks.isEmpty()) {
-            val nextMessage = if (pendingMessages.isEmpty()) null else pendingMessages.removeFirst()
+            val nextMessage = dequeueNextPendingMessage()
             if (nextMessage != null) {
                 currentMessage = nextMessage
                 NavBleTransportProtocol.encodeMessage(nextMessage).forEach(writeChunks::addLast)
@@ -222,7 +243,7 @@ object NavBleClientBridge {
         arrayOf(Manifest.permission.BLUETOOTH)
     }
 
-    private fun buildSignature(instruction: NavInstruction): String =
+    private fun buildInstructionSignature(instruction: NavInstruction): String =
         listOf(
             instruction.distanceText,
             instruction.primaryText,
@@ -231,10 +252,28 @@ object NavBleClientBridge {
             instruction.source,
         ).joinToString("|")
 
+    private fun hasPendingMessages(): Boolean =
+        pendingSessionMessage != null || pendingInstructionMessage != null || currentMessage != null || writeChunks.isNotEmpty()
+
+    private fun dequeueNextPendingMessage(): String? {
+        pendingSessionMessage?.let {
+            pendingSessionMessage = null
+            return it
+        }
+        pendingInstructionMessage?.let {
+            pendingInstructionMessage = null
+            return it
+        }
+        return null
+    }
+
     private fun restoreCurrentMessage() {
         currentMessage?.let { message ->
-            if (pendingMessages.firstOrNull() != message) {
-                pendingMessages.addFirst(message)
+            val isSessionMessage = message.contains("\"kind\":\"session\"")
+            if (isSessionMessage) {
+                pendingSessionMessage = message
+            } else {
+                pendingInstructionMessage = message
             }
         }
         currentMessage = null

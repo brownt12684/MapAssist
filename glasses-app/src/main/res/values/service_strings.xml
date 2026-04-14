@@ -1,0 +1,8 @@
+<resources>
+    <string name="nav_service_channel_name">Navigation Service</string>
+    <string name="nav_service_notification_title">MapAssist ready</string>
+    <string name="nav_service_notification_text">Waiting for phone navigation</string>
+    <string name="nav_alert_channel_name">Navigation Alerts</string>
+    <string name="nav_alert_notification_title">MapAssist navigation</string>
+    <string name="nav_alert_notification_text">Opening turn guidance</string>
+</resources>

@@ -22,7 +22,9 @@ import android.os.ParcelUuid
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mapassist.shared.NavBleTransportProtocol
+import com.mapassist.shared.NavControlProtocol
 import com.mapassist.shared.NavInstruction
+import com.mapassist.shared.NavMessage
 import com.mapassist.shared.NavSocketProtocol
 
 class NavBleServer(
@@ -32,6 +34,7 @@ class NavBleServer(
     interface Listener {
         fun onStatus(message: String)
         fun onInstruction(instruction: NavInstruction)
+        fun onMessage(message: NavMessage)
     }
 
     private val appContext = context.applicationContext
@@ -42,6 +45,7 @@ class NavBleServer(
     private var gattServer: BluetoothGattServer? = null
     private var receiveBuffer: ByteArray? = null
     private var advertising = false
+    private var serverStarted = false
 
     fun isSupported(): Boolean = bluetoothAdapter != null && advertiser != null
 
@@ -52,6 +56,7 @@ class NavBleServer(
 
     @SuppressLint("MissingPermission")
     fun start() {
+        serverStarted = false
         if (!hasPermissions()) {
             listener.onStatus("BLE server permissions missing")
             return
@@ -89,10 +94,19 @@ class NavBleServer(
         service.addCharacteristic(writeCharacteristic)
         service.addCharacteristic(notifyCharacteristic)
         val started = gattServer?.addService(service) == true
-        listener.onStatus(if (started) "BLE server service added" else "BLE server service add failed")
+        listener.onStatus(if (started) "BLE server addService requested" else "BLE server service add failed")
 
         advertiser?.startAdvertising(buildSettings(), buildAdvertiseData(), advertiseCallback)
     }
+
+    @SuppressLint("MissingPermission")
+    fun restart() {
+        listener.onStatus("BLE server restarting")
+        stop()
+        start()
+    }
+
+    fun isReady(): Boolean = serverStarted
 
     @SuppressLint("MissingPermission")
     fun stop() {
@@ -103,6 +117,7 @@ class NavBleServer(
         receiveBuffer = null
         gattServer?.close()
         gattServer = null
+        serverStarted = false
         listener.onStatus("BLE server stopped")
     }
 
@@ -132,6 +147,13 @@ class NavBleServer(
     }
 
     private val gattCallback = object : BluetoothGattServerCallback() {
+        override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+            serverStarted = status == BluetoothGatt.GATT_SUCCESS && service.uuid == NavBleTransportProtocol.SERVICE_UUID
+            listener.onStatus(
+                "BLE onServiceAdded status=$status uuid=${service.uuid} ready=$serverStarted",
+            )
+        }
+
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             listener.onStatus("BLE connection state: $newState status=$status")
         }
@@ -161,13 +183,16 @@ class NavBleServer(
 
             val complete = decoded.completeMessage ?: return
             Log.d("MapAssistBleServer", "BLE instruction payload: $complete")
-            val instruction = NavSocketProtocol.decode(complete)
-            if (instruction == null) {
+            val message = NavControlProtocol.decodeMessage(complete)
+            if (message == null) {
                 listener.onStatus("BLE payload decode failed")
                 return
             }
-            listener.onStatus("BLE instruction received")
-            listener.onInstruction(instruction)
+            listener.onStatus("BLE message received")
+            listener.onMessage(message)
+            if (message is NavMessage.InstructionMessage) {
+                listener.onInstruction(message.instruction)
+            }
         }
     }
 

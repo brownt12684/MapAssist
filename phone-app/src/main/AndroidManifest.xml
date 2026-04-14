@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="true"
@@ -30,6 +31,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".MapAssistPhoneBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".debug.NavDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.mapassist.phone.action.BLE_SAMPLE_ACTIVE" />
+                <action android:name="com.mapassist.phone.action.BLE_SAMPLE_IDLE" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".notification.GoogleMapsNotificationListenerService"

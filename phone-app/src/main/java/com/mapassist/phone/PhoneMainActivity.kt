@@ -27,6 +27,7 @@ import com.mapassist.phone.notification.GoogleMapsNotificationListenerService
 import com.mapassist.phone.notification.MapAssistInstructionBus
 import com.mapassist.shared.Maneuver
 import com.mapassist.shared.NavInstruction
+import com.mapassist.shared.NavSessionState
 import kotlinx.coroutines.launch
 
 class PhoneMainActivity : AppCompatActivity() {
@@ -419,6 +420,10 @@ class PhoneMainActivity : AppCompatActivity() {
                     ),
                 )
             }
+            ACTION_BLE_NAV_IDLE -> {
+                intent?.removeExtra(EXTRA_AUTOMATION_ACTION)
+                NavBleClientBridge.publishSessionState(NavSessionState.NAV_IDLE)
+            }
             ACTION_BLE_PROBE -> {
                 intent?.removeExtra(EXTRA_AUTOMATION_ACTION)
                 startProbeFlow(includeNav = false)
@@ -444,6 +449,7 @@ class PhoneMainActivity : AppCompatActivity() {
         private const val EXTRA_INCLUDE_NAV_PROBE = "include_nav_probe"
         private const val ACTION_BLE_CONNECT_ONLY = "ble-connect-only"
         private const val ACTION_BLE_NAV_SAMPLE = "ble-nav-sample"
+        private const val ACTION_BLE_NAV_IDLE = "ble-nav-idle"
         private const val ACTION_BLE_PROBE = "ble-probe"
         private const val ACTION_BLE_PROBE_NAV = "ble-probe-nav"
     }

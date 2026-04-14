@@ -10,13 +10,24 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import com.mapassist.phone.bluetooth.NavBleClientBridge
 import com.mapassist.shared.GoogleMapsNavParser
+import com.mapassist.shared.NavSessionState
 
 class GoogleMapsNotificationListenerService : NotificationListenerService() {
 
     private val parser = GoogleMapsNavParser()
+    private val handler = Handler(Looper.getMainLooper())
     private var lastPublishedSignature: String? = null
+    private var navSessionState: NavSessionState = NavSessionState.NAV_IDLE
+    private val idlePublishRunnable = Runnable {
+        if (!hasActiveNavigationNotification()) {
+            lastPublishedSignature = null
+            publishSessionState(NavSessionState.NAV_IDLE)
+        }
+    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -31,6 +42,9 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
         notifications
             .firstOrNull { it.packageName == GOOGLE_MAPS_PACKAGE }
             ?.let { inspectNotification(it) }
+        if (!hasActiveNavigationNotification()) {
+            scheduleIdlePublish()
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -43,6 +57,15 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
             return
         }
         inspectNotification(sbn)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName != GOOGLE_MAPS_PACKAGE) {
+            return
+        }
+        if (!hasActiveNavigationNotification()) {
+            scheduleIdlePublish()
+        }
     }
 
     private fun inspectNotification(sbn: StatusBarNotification) {
@@ -67,6 +90,11 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
         Log.d(TAG, dump)
         MapAssistInstructionBus.publishInspectionDump(dump)
 
+        if (instruction != null && isMapsNavigationNotification(sbn)) {
+            cancelPendingIdle()
+            publishSessionState(NavSessionState.NAV_ACTIVE)
+        }
+
         instruction?.let {
             val signature = buildInstructionSignature(it)
             if (signature == lastPublishedSignature) {
@@ -79,6 +107,42 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
             NavBleClientBridge.initialize(applicationContext)
             NavBleClientBridge.publish(it)
         }
+    }
+
+    private fun scheduleIdlePublish() {
+        cancelPendingIdle()
+        handler.postDelayed(idlePublishRunnable, IDLE_DEBOUNCE_MS)
+    }
+
+    private fun cancelPendingIdle() {
+        handler.removeCallbacks(idlePublishRunnable)
+    }
+
+    private fun hasActiveNavigationNotification(): Boolean =
+        activeNotifications.orEmpty().any { sbn ->
+            sbn.packageName == GOOGLE_MAPS_PACKAGE &&
+                isMapsNavigationNotification(sbn) &&
+                parser.parse(
+                    sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE),
+                    sbn.notification.extras.getCharSequence(Notification.EXTRA_TEXT),
+                    sbn.notification.extras.getCharSequence("android.shortCriticalText"),
+                ) != null
+        }
+
+    private fun isMapsNavigationNotification(sbn: StatusBarNotification): Boolean {
+        val notification = sbn.notification
+        return notification.category == Notification.CATEGORY_NAVIGATION &&
+            (sbn.isOngoing || notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+    }
+
+    private fun publishSessionState(state: NavSessionState) {
+        if (navSessionState == state) {
+            return
+        }
+        navSessionState = state
+        NavBleClientBridge.initialize(applicationContext)
+        NavBleClientBridge.publishSessionState(state)
+        Log.d(TAG, "Published nav session state: $state")
     }
 
     private fun buildInspectionDump(
@@ -252,6 +316,7 @@ class GoogleMapsNotificationListenerService : NotificationListenerService() {
     companion object {
         private const val TAG = "MapAssistNotif"
         private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
+        private const val IDLE_DEBOUNCE_MS = 4_000L
         private val IMPORTANT_EXTRA_KEYS = listOf(
             Notification.EXTRA_TITLE,
             Notification.EXTRA_TEXT,
